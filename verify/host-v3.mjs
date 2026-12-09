@@ -368,6 +368,81 @@ console.log('\n[13] an unrelated failure is not masked by the retry')
   ok('only one attempt was made', attempts.length === 1, String(attempts.length))
 }
 
+console.log('\n[14] reasoning effort defaults to the model\'s own ceiling')
+{
+  // The runtime REJECTS an unsupported effort rather than ignoring it, so the
+  // plugin must ask the model what it supports instead of hardcoding xhigh.
+  // A route is required for the capability probe: with no provider/model there is
+  // nothing to resolve an effort against, and the plugin correctly inherits.
+  const ROUTED = { ...DEFAULTS_CFG, provider: 'codex', model: 'deepseek-v4.1-flash' }
+
+  const mkCtx = (efforts) => {
+    const c = fakeCtx(ROUTED)
+    c.get = (name) => name === 'llm'
+      ? {
+        resolveModelInfo: async () => ({
+          reasoning: efforts === undefined ? undefined : { efforts: efforts.map(id => ({ id })) },
+        }),
+      }
+      : undefined
+    return c
+  }
+
+  const captured = async (c, cfg = ROUTED) => {
+    activations.length = 0
+    await mod.apply(c, cfg)
+    const t = registrations.tools[registrations.tools.length - 1].def
+    await t.execute({ question: 'q' }, { agent, signal: undefined })
+    const call = activations[activations.length - 1]
+    return call.agentOptions
+  }
+
+  const full = await captured(mkCtx(['low', 'medium', 'high', 'xhigh']))
+  ok('picks xhigh when the model offers it', full && full.reasoningEffort === 'xhigh', JSON.stringify(full))
+
+  const small = await captured(mkCtx(['low', 'medium']))
+  ok('picks medium when that is the ceiling', small && small.reasoningEffort === 'medium', JSON.stringify(small))
+
+  const minimal = await captured(mkCtx(['minimal', 'low']))
+  ok('picks low over minimal', minimal && minimal.reasoningEffort === 'low', JSON.stringify(minimal))
+
+  const unknown = await captured(mkCtx(['standard', 'turbo']))
+  ok('an unknown effort id still resolves (last advertised wins)', unknown && unknown.reasoningEffort === 'turbo', JSON.stringify(unknown))
+
+  const none = await captured(mkCtx(undefined))
+  ok('a model with no reasoning section gets no effort', none !== undefined && none.reasoningEffort === undefined, JSON.stringify(none))
+
+  const empty = await captured(mkCtx([]))
+  ok('an empty effort list gets no effort', empty !== undefined && empty.reasoningEffort === undefined, JSON.stringify(empty))
+
+  // An unreadable capability must not cost the consultation.
+  const broken = fakeCtx(ROUTED)
+  broken.get = (name) => name === 'llm'
+    ? { resolveModelInfo: async () => { throw new Error('registry down') } }
+    : undefined
+  const survived = await captured(broken)
+  ok('an unreadable capability falls back instead of throwing', survived !== undefined && survived.reasoningEffort === undefined, JSON.stringify(survived))
+
+  // An explicit setting must win over the ceiling.
+  const pinned = fakeCtx({ ...ROUTED, reasoningEffort: 'low' })
+  pinned.get = (name) => name === 'llm'
+    ? { resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low' }, { id: 'xhigh' }] } }) }
+    : undefined
+  const pinnedOptions = await captured(pinned, { ...ROUTED, reasoningEffort: 'low' })
+  ok('an explicit effort is respected, not upgraded', pinnedOptions && pinnedOptions.reasoningEffort === 'low', JSON.stringify(pinnedOptions))
+
+  // No route pinned at all: nothing to probe, so no effort is forced and no
+  // agentOptions is attached at all (the spec omits an empty route object).
+  const routeLess = fakeCtx(DEFAULTS_CFG)
+  routeLess.get = (name) => name === 'llm'
+    ? { resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low' }, { id: 'xhigh' }] } }) }
+    : undefined
+  const routeLessOptions = await captured(routeLess, DEFAULTS_CFG)
+  ok('with no advisor route no effort is forced',
+    routeLessOptions === undefined || routeLessOptions.reasoningEffort === undefined,
+    JSON.stringify(routeLessOptions))
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed')
 fs.rmSync(dir, { recursive: true, force: true })
 process.exit(fail === 0 ? 0 : 1)

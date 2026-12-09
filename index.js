@@ -163,7 +163,7 @@ export const Config = z.object({
     .string()
     .default(DEFAULTS.reasoningEffort)
     .volatile()
-    .description('Advisor reasoning effort id; empty inherits the calling agent route.'),
+    .description("Advisor reasoning effort id. Empty means the highest effort the advisor's model advertises (xhigh where it exists); a value that model does not support fails the consultation, so leave it empty unless you mean it."),
   persona: z.string().default(DEFAULTS.persona).description('Advisor answer-format instructions.'),
   timeoutSeconds: z
     .number()
@@ -518,6 +518,50 @@ function conversationOf(agent, cfg) {
 // ── consultation ───────────────────────────────────────────────────────────
 
 /**
+ * Canonical ordering of reasoning-effort ids, cheapest first. Used only to rank
+ * the ids a model actually advertises; an id outside this list ranks by its
+ * position in the model's own list, so a provider that invents a new name still
+ * works.
+ */
+const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * The highest reasoning effort a model advertises, or undefined to inherit.
+ *
+ * Asking for an effort a model does not declare is not ignored — the runtime
+ * rejects the call (`unknown reasoning effort for provider/model: xhigh`), which
+ * would turn a text-only or small model into a failed consultation every turn.
+ * So "as high as possible" has to be resolved against the model's own list
+ * rather than hardcoded to `xhigh`.
+ *
+ * @returns the id to use, or undefined when the model declares none or the
+ *          capability cannot be read (in which case the provider default is the
+ *          only safe choice).
+ */
+async function highestEffort(ctx, provider, model, signal) {
+  if (provider === '' || model === '') return undefined
+  try {
+    const llm = ctx.get?.('llm')
+    if (llm === undefined || typeof llm.resolveModelInfo !== 'function') return undefined
+    const info = await llm.resolveModelInfo(provider, model, signal)
+    const efforts = info?.reasoning?.efforts
+    if (!Array.isArray(efforts) || efforts.length === 0) return undefined
+    const ids = efforts.map(effort => String(effort?.id ?? '')).filter(id => id !== '')
+    if (ids.length === 0) return undefined
+    const rank = id => {
+      const known = EFFORT_ORDER.indexOf(id)
+      // Unknown ids fall back to their advertised position, after every known one.
+      return known === -1 ? EFFORT_ORDER.length + ids.indexOf(id) : known
+    }
+    return ids.reduce((best, id) => (rank(id) > rank(best) ? id : best), ids[0])
+  } catch {
+    // An unreadable capability must not cost the consultation: fall back to the
+    // provider default rather than guessing an id that may be rejected.
+    return undefined
+  }
+}
+
+/**
  * Run one consultation and return the advisor's text.
  *
  * A timeout aborts the child, so nothing is left running behind the turn.
@@ -536,7 +580,13 @@ async function consult(ctx, agent, cfg, material, parentSignal, question, route)
   const effort = pick(route?.reasoningEffort, cfg.reasoningEffort)
   if (provider !== '') agentOptions.provider = provider
   if (model !== '') agentOptions.model = model
-  if (effort !== '') agentOptions.reasoningEffort = effort
+  if (effort === '') {
+    // Nothing pinned: take the model's own ceiling instead of its default.
+    const best = await highestEffort(ctx, provider, model, undefined)
+    if (best !== undefined) agentOptions.reasoningEffort = best
+  } else {
+    agentOptions.reasoningEffort = effort
+  }
 
   const seconds = Math.max(5, Number(read(cfg.timeoutSeconds, DEFAULTS.timeoutSeconds)) || DEFAULTS.timeoutSeconds)
   const controller = new AbortController()

@@ -60,7 +60,8 @@ Plugins 页里的插件卡片编辑的是 Host 配置行 `advisor-mode`：
 
 | 字段 | 作用 |
 |---|---|
-| `provider`、`model`、`reasoningEffort` | 顾问自己的路由。留空则继承调用方会话的模型。 |
+| `provider`、`model` | 顾问自己的路由。留空则继承调用方会话的模型。 |
+| `reasoningEffort` | 留空表示**用顾问模型支持的最高档** —— 模型有 `xhigh` 就用 `xhigh`，天花板是 `medium` 就用 `medium`。只有想压低时才填：运行时会拒绝模型未声明的档位，那一轮的咨询会直接失败。 |
 | `autoConsult` | 每轮自动咨询。 |
 | `enabledByDefault` | **新**会话默认就开着顾问。 |
 | `timeoutSeconds` | 单次咨询超过这个时长就放弃，继续干活。 |

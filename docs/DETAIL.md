@@ -89,7 +89,7 @@ The plugin row in **Plugins** edits the Host config row `advisor-mode`:
 |---|---|---|
 | `provider` | empty | Advisor provider id; empty inherits the session route. |
 | `model` | empty | Advisor model id; empty inherits the session route. |
-| `reasoningEffort` | empty | Advisor reasoning effort; empty inherits. |
+| `reasoningEffort` | empty | Empty means the highest effort the advisor's model advertises, resolved through `llm.resolveModelInfo`. The runtime *rejects* an effort a model does not declare (`unknown reasoning effort for provider/model`), which would fail every consultation, so "highest" is computed per model instead of hardcoded to `xhigh`. An unreadable capability falls back to the provider default rather than guessing. |
 | `autoConsult` | `true` | Consult automatically on every turn. |
 | `enabledByDefault` | `false` | Start new sessions with the advisor on. |
 | `timeoutSeconds` | `300` | Abandon one consultation after this long. |

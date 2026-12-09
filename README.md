@@ -68,7 +68,8 @@ The plugin's card in **Plugins** edits the Host config row `advisor-mode`:
 
 | Field | Effect |
 |---|---|
-| `provider`, `model`, `reasoningEffort` | The advisor's own route. Empty inherits the calling session's model. |
+| `provider`, `model` | The advisor's own route. Empty inherits the calling session's model. |
+| `reasoningEffort` | Empty means **the highest effort the advisor's model advertises** — `xhigh` where it exists, `medium` on a model whose ceiling is `medium`. Set it only to pin something lower: the runtime rejects an effort the model does not declare, which fails that turn's consultation. |
 | `autoConsult` | Consult automatically on every turn. |
 | `enabledByDefault` | Start **new** sessions with the advisor already on. |
 | `timeoutSeconds` | Abandon one consultation after this long and continue without advice. |
