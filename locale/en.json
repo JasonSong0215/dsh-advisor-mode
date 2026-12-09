@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Advisor mode",
+    "description": "Adds a read-only advisor any session can switch on with a composer chip or /advisor. While it is on, a second agent with its own context window reviews each request and its opinion arrives as an <advisor_consult> block before the main agent plans; the main agent keeps the decision. The advisor can read files and search the workspace but cannot write, edit, or run commands, so consulting it never changes anything. Settings choose the advisor's provider and model, and whether every turn is reviewed automatically.",
+    "detail": "docs/DETAIL.md"
+  }
+}

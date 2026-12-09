@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Advisor mode">
+  <rect width="64" height="64" rx="14" fill="#1F2937"/>
+  <!-- Two speech marks: the executor on the left, the advisor replying on the right. -->
+  <path d="M14 20h16a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-7l-6 6v-6h-3a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z" fill="#93C5FD"/>
+  <path d="M34 29h16a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-3v6l-6-6h-7a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z" fill="#FCD34D"/>
+</svg>

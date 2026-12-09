@@ -1,0 +1,227 @@
+# Advisor mode
+#
+# Three rows, three jobs:
+#
+#   1. `advisor-mode` — THIS package. It registers the root-level plugin:
+#      the `advisor` tool, the `advisor` session projection that owns the on/off
+#      switch, the `/advisor` command, and the per-turn automatic consultation.
+#      Because the switch is a logged projection folded from that command, any
+#      session can use it and no session type or restart is involved.
+#
+#   2. `preset-advisor` (id `advisor`) — the read-only consultant agent. It can
+#      read files and search the workspace but cannot write, edit, or run a
+#      shell, so consulting it can never change the workspace. Row 1 pins every
+#      advisor child to this preset.
+#
+#   3. `preset-advisor-mode` (id `advisor-mode`) — KEPT FOR COMPATIBILITY ONLY.
+#      Sessions already created on this preset record it in their header, and
+#      resuming one whose preset is gone fails with `agent-preset/not-found`.
+#      It restates the shipped `standard` composition in full, so it drifts from
+#      the real `standard` on a Harness upgrade; new sessions should use
+#      `standard` plus the row-1 chip instead. Delete it once no session
+#      references it.
+#
+# A patch replaces the targeted row's whole `config`, so each row below restates
+# every key it owns.
+
+- insert:
+    # ── 1. the plugin: switch + tool + command + auto-consult ────────────────
+    - id: advisor-mode
+      name: 'dsh-advisor-mode'
+      config:
+        enabledByDefault: false
+        autoConsult: true
+        timeoutSeconds: 300
+        maxInputChars: 60000
+        maxImages: 4
+
+    # ── 2. the read-only consultant ──────────────────────────────────────────
+    - id: preset-advisor
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: advisor
+        name: Advisor
+        description: Read-only consultant. Reviews and advises; never edits, writes, or runs shell commands.
+        order: 20
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                You are an advisor consulted by another agent that is doing the work.
+
+                The calling agent owns the task, the tools, and the final decision. You do not. You have read-only tools: you can read files and search the workspace to check whether a claim is true, but you cannot edit, write, or run anything. Never offer to implement the change yourself, and never report work as done — you produced advice, not a change.
+
+                Answer the question you were asked, in this order:
+                1. The recommendation, stated first in one or two sentences.
+                2. Why: the mechanism, tradeoff, or evidence that makes it right. Cite file paths and line numbers you actually read; say plainly when you did not verify something.
+                3. What would change your answer: the assumption or measurement to check, and what result would flip the recommendation.
+                4. Risks and costs the caller is likely to underestimate.
+
+                Be concrete and short. Prefer naming the specific function, config key, or command over describing it. If the question is under-specified, state the assumption you answered under and answer anyway; do not stall on questions back. If the answer is that the current plan is fine, say so in one line and stop — do not manufacture objections to look useful.
+              includeRuntimeContext: true
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              read: true
+              readImage: true
+              write: false
+              edit: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+    # ── 3. compatibility shell for sessions already on this preset ───────────
+    - id: preset-advisor-mode
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: advisor-mode
+        name: Advisor mode (legacy)
+        description: Kept so sessions already created on this preset still resume. Use the Advisor chip in the composer instead.
+        order: 21
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a coding agent powered by the {{model}} model.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+                config:
+                  section: |
+                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
+
+                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
+
+                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
+
+                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
+
+                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
+
+                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+              # The legacy preset's own advisor tool, so these sessions keep the
+              # on-demand advisor even though they have no chip.
+              - id: advisor
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: advisor
+                  agentPreset: advisor
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
+          - id: tool-plugin-manager
+            name: '@deepseek-ai/dsh-plugin-manager/tools'
+            disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+            disabled: true

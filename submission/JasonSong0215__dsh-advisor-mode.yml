@@ -1,0 +1,7 @@
+url: https://github.com/JasonSong0215/dsh-advisor-mode
+name: JasonSong0215/dsh-advisor-mode
+category: workflow
+description:
+  en: A read-only advisor any session can switch on with a composer chip or /advisor; a second agent reviews the whole conversation and the result images before each turn, and its advice arrives as an advisor_consult block.
+  zh: 任意会话都能用输入框按钮或 /advisor 开启的只读顾问：第二个 agent 在每轮之前复核整段对话与结果图片，意见以 advisor_consult 块送达标模型。
+icon: https://raw.githubusercontent.com/JasonSong0215/dsh-advisor-mode/main/assets/icon-180.png
