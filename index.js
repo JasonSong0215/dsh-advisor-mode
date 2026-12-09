@@ -396,11 +396,12 @@ function describeToolCall(block) {
  *
  * @returns the header line, the body text, and how many images it carried.
  */
-function renderMessage(message, imageSoFar) {
+function renderMessage(message, imageNumber) {
   const role = String(message?.role ?? 'unknown')
   const content = Array.isArray(message?.content) ? message.content : []
   const lines = []
   let images = 0
+  let attached = 0
 
   const text = messageText(message)
   if (text !== '') lines.push(text)
@@ -410,8 +411,21 @@ function renderMessage(message, imageSoFar) {
       lines.push(describeToolCall(block))
     } else if (block?.type === 'image') {
       images += 1
-      lines.push('[image #' + (imageSoFar + images)
-        + (block.offloaded === true ? ', dropped from the request to save context' : '') + ']')
+      // `imageNumber` maps an image to its 1-based position among the images that
+      // are ACTUALLY attached (or null when this one is not sent). Numbering by
+      // transcript position instead — as this did — makes the text say
+      // "[image #37]" while only four pictures travel, and the advisor cannot
+      // tell which file is which.
+      const number = imageNumber === undefined || imageNumber === null ? null : imageNumber(images - 1)
+      const name = String(block?.attachment?.name ?? '').trim()
+      if (block.offloaded === true) {
+        lines.push('[image, dropped from the request to save context' + (name === '' ? '' : ': ' + name) + ']')
+      } else if (number === null) {
+        lines.push('[image, not attached' + (name === '' ? '' : ': ' + name) + ']')
+      } else {
+        attached += 1
+        lines.push('[image #' + number + (name === '' ? '' : ': ' + name) + ']')
+      }
     } else if (block?.type === 'file') {
       lines.push('[file ' + String(block?.attachment?.name ?? 'attachment') + ']')
     }
@@ -423,7 +437,7 @@ function renderMessage(message, imageSoFar) {
     const name = String(message?.toolName ?? message?.name ?? '')
     header += name === '' ? ' RESULT' : ' RESULT (' + name + ')'
   }
-  return { header, body: lines.join('\n'), images }
+  return { header, body: lines.join('\n'), images, attached }
 }
 
 /**
@@ -434,6 +448,12 @@ function renderMessage(message, imageSoFar) {
  * are kept, and the middle is dropped with a marker. An advisor that cannot see
  * the user's original request cannot judge anything.
  *
+ * Images are chosen FIRST, and only then are the text markers numbered. Getting
+ * that order wrong is what made a consultation carry four pictures while the
+ * transcript said "[image #37]" and mentioned files that were never sent: the
+ * advisor could see pixels with no way to attribute them, and reported that it
+ * had not been shown the images at all.
+ *
  * @returns { transcript, images } — text, plus the image blocks to attach.
  */
 function serializeTranscript(messages, options) {
@@ -441,51 +461,91 @@ function serializeTranscript(messages, options) {
   const maxImages = Math.max(0, Number(options.maxImages) || 0)
   const list = Array.isArray(messages) ? messages : []
 
-  const rendered = []
-  const imageRefs = []
-  let imageSoFar = 0
-  for (const message of list) {
-    const { header, body, images } = renderMessage(message, imageSoFar)
-    if (images > 0) {
-      const content = Array.isArray(message.content) ? message.content : []
+  // 1. Decide which images travel: the most recent ones, skipping offloaded and
+  //    attachment-less blocks. `identity` is the block object itself, which is
+  //    what the marker lookup below keys on.
+  const chosen = new Map()
+  if (maxImages > 0) {
+    const candidates = []
+    for (const message of list) {
+      const content = Array.isArray(message?.content) ? message.content : []
       for (const block of content) {
         if (block?.type !== 'image') continue
         if (block.offloaded === true) continue
-        if (block.attachment !== undefined) imageRefs.push(block.attachment)
+        if (block.attachment === undefined) continue
+        candidates.push(block)
       }
     }
-    imageSoFar += images
+    for (const block of candidates.slice(-maxImages)) {
+      chosen.set(block, chosen.size + 1)
+    }
+  }
+  const images = [...chosen.keys()].map(attachmentBlock => ({
+    type: 'image',
+    attachment: attachmentBlock.attachment,
+  }))
+
+  // 2. Render, numbering each image by its position among the chosen ones.
+  const rendered = []
+  for (const message of list) {
+    // Pre-collect this message's image blocks in content order, so the marker
+    // numbering walks exactly the same sequence renderMessage does.
+    const own = []
+    for (const block of (Array.isArray(message?.content) ? message.content : [])) {
+      if (block?.type === 'image') own.push(block)
+    }
+    let cursor = 0
+    const imageNumber = () => {
+      const block = own[cursor]
+      cursor += 1
+      return block === undefined ? null : (chosen.get(block) ?? null)
+    }
+    const { header, body } = renderMessage(message, imageNumber)
     if (body.trim() === '') continue
-    rendered.push('### ' + header + '\n' + body)
+    const carriesChosen = own.some(block => chosen.has(block))
+    rendered.push({ text: '### ' + header + '\n' + body, pinned: carriesChosen })
   }
 
-  // Budget: keep the head (system + first user) and the tail, drop the middle.
-  const total = rendered.reduce((sum, block) => sum + block.length + 2, 0)
-  let kept = rendered
+  // 3. Budget. Messages carrying an attached image are pinned: dropping one
+  //    would send a picture with no line of text pointing at it.
+  const total = rendered.reduce((sum, entry) => sum + entry.text.length + 2, 0)
+  let kept = rendered.map(entry => entry.text)
   if (total > budget) {
     const headCount = Math.min(2, rendered.length)
-    const head = rendered.slice(0, headCount)
-    const headChars = head.reduce((sum, block) => sum + block.length + 2, 0)
-    const tail = []
-    let tailChars = 0
-    for (let i = rendered.length - 1; i >= headCount; i -= 1) {
-      const next = headChars + tailChars + rendered[i].length + 2
-      if (next > budget) break
-      tail.unshift(rendered[i])
-      tailChars += rendered[i].length + 2
-    }
-    const omitted = rendered.length - headCount - tail.length
-    kept = [
-      ...head,
-      omitted > 0 ? "[… " + omitted + " earlier message(s) omitted to fit the advisor's context …]" : '',
-      ...tail,
-    ].filter(part => part !== '')
-  }
+    const keep = new Set()
+    for (let i = 0; i < headCount; i += 1) keep.add(i)
+    let used = 0
+    for (const i of keep) used += rendered[i].text.length + 2
 
-  // The most recent images only: an older picture was superseded by a newer one.
-  const images = maxImages === 0
-    ? []
-    : imageRefs.slice(-maxImages).map(attachment => ({ type: 'image', attachment }))
+    // Pinned entries first, newest first, then plain tail entries.
+    for (let i = rendered.length - 1; i >= headCount; i -= 1) {
+      if (!rendered[i].pinned) continue
+      const cost = rendered[i].text.length + 2
+      if (used + cost > budget) continue
+      keep.add(i)
+      used += cost
+    }
+    for (let i = rendered.length - 1; i >= headCount; i -= 1) {
+      if (keep.has(i)) continue
+      const cost = rendered[i].text.length + 2
+      if (used + cost > budget) break
+      keep.add(i)
+      used += cost
+    }
+
+    const keptSorted = [...keep].sort((a, b) => a - b)
+    const out = []
+    let previous = -1
+    for (const i of keptSorted) {
+      const gap = i - previous - 1
+      if (gap > 0) out.push("[… " + gap + " earlier message(s) omitted to fit the advisor's context …]")
+      out.push(rendered[i].text)
+      previous = i
+    }
+    const tailGap = rendered.length - previous - 1
+    if (tailGap > 0) out.push("[… " + tailGap + " later message(s) omitted …]")
+    kept = out
+  }
 
   return { transcript: kept.join('\n\n'), images }
 }
