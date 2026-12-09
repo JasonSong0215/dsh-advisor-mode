@@ -121,11 +121,11 @@ the fiber is active, and at least one field is `.volatile()`. There is no
 ## Install and verify
 
 ```
-plugin_manager: remove_bundle  @local/dsh-advisor-mode
+plugin_manager: remove_bundle  dsh-advisor-mode
 plugin_manager: install_bundle file:<path to this folder>
 ```
 
-`list_plugins` must then show `moduleName: @local/dsh-advisor-mode` with
+`list_plugins` must then show `moduleName: dsh-advisor-mode` with
 `fiberPhase: active`. Installing copies the folder, so editing the source
 afterwards needs a reinstall.
 
