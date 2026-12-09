@@ -1,5 +1,7 @@
 # Advisor mode
 
+English | [中文](README.zh.md)
+
 A read-only second opinion inside any session. Turn it on with the **Advisor**
 chip to the left of the composer, or with `/advisor on`. While it is on, a second
 agent with its own context window reviews the work, and its opinion arrives as an
@@ -100,11 +102,11 @@ restarting the plugin.
 ## Install
 
 ```
-plugin_manager: remove_bundle  @local/dsh-advisor-mode   # only if already installed
+plugin_manager: remove_bundle  dsh-advisor-mode   # only if already installed
 plugin_manager: install_bundle file:<path to this folder>
 ```
 
-Then confirm `list_plugins` shows `moduleName: @local/dsh-advisor-mode` with
+Then confirm `list_plugins` shows `moduleName: dsh-advisor-mode` with
 `fiberPhase: active`. Installing copies the folder; editing the source afterwards
 needs a reinstall.
 

@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-advisor-mode',
+  id: 'dsh-advisor-mode',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -9,8 +9,14 @@ window.__ModuleLoader__.load({
     const NS = 'advisor'
     /** Config namespace = the Host plugin's `export const name` (must match exactly). */
     const SETTINGS_NS = 'advisor-mode'
-    /** Package name — the `key` a `plugins.bundle.config` entry is addressed by. */
-    const BUNDLE_KEY = '@local/dsh-advisor-mode'
+    /**
+     * Package name — the id this bundle was registered under, and the `key` a
+     * `plugins.bundle.config` entry is addressed by. It must equal package.json's
+     * `name`: the runtime registers the browser factory under that id and looks
+     * it up by the installed package name, so a stale value here means the chip
+     * and the settings card never mount.
+     */
+    const BUNDLE_KEY = 'dsh-advisor-mode'
     const STYLE_ID = 'advisor-mode-styles'
 
     /**

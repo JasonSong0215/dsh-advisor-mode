@@ -29,7 +29,7 @@
  * (cordis.patch.yml), which declares only read and search tools. The advisor
  * cannot edit, write, or run a shell, so consulting it never changes anything.
  *
- * @module @local/dsh-advisor-mode
+ * @module dsh-advisor-mode
  */
 import z from '@deepseek-ai/schemastery'
 // A projection's stateSchema/viewSchema are ZodTypes parsed by the projection
