@@ -1,6 +1,6 @@
 {
   "name": "dsh-advisor-mode",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "type": "module",
   "description": "A read-only advisor any session can switch on: a second agent reads the whole conversation and the result images, and its opinion arrives before the main agent plans.",
   "author": "JasonSong0215",
@@ -59,7 +59,6 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-api-session-controller"

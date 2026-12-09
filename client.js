@@ -394,7 +394,14 @@ window.__ModuleLoader__.load({
 
     return {
       name: 'advisor-mode-client',
-      inject: ['slots', 'locale', 'remote', 'remote.commands', 'remote.session', 'configForms'],
+      // Only services this code actually calls. `configForms` was listed until
+      // v3.0.1 although nothing used it, and a client `inject` is a hard
+      // requirement: when one named service is absent, `apply` never runs and
+      // the chip and the settings card both disappear with no error anywhere.
+      // `configForms` lives in dsh-client-ui-settings, which a profile may
+      // legitimately disable (`ui-settings: enabled: false` does exactly that),
+      // so listing it would make this plugin hostage to an unrelated setting.
+      inject: ['slots', 'locale', 'remote', 'remote.commands', 'remote.session'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
 
