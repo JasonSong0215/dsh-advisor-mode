@@ -81,7 +81,7 @@ if (Array.isArray(decl)) {
     decl.includes('@deepseek-ai/dsh-client-ui-settings'))
   ok('conversation is required (owns conversation.input.left)',
     decl.includes('@deepseek-ai/dsh-client-ui-conversation'))
-  ok('plugin-manager is required (owns plugins.item)',
+  ok('plugin-manager is required (owns plugins.bundle.config)',
     decl.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
   for (const name of decl) {
     ok('"' + name + '" looks like a package, not a service', name.startsWith('@deepseek-ai/'), name)
@@ -93,7 +93,7 @@ const slots = [...client.matchAll(/slots\.inject\(\s*'([^']+)'/g)].map(h => h[1]
 console.log('  slots: ' + JSON.stringify(slots))
 const OWNER = {
   'conversation.input.left': '@deepseek-ai/dsh-client-ui-conversation',
-  'plugins.item': '@deepseek-ai/dsh-client-ui-plugin-manager',
+  'plugins.bundle.config': '@deepseek-ai/dsh-client-ui-plugin-manager',
 }
 for (const slot of slots) {
   const owner = OWNER[slot]
@@ -103,12 +103,18 @@ for (const slot of slots) {
   }
 }
 
-console.log('\n[6] the card no longer depends on the row-config slot')
-// The row-config attempt is the bug this version exists to fix; make sure it
-// cannot come back by accident.
-ok('plugins.row.config is not used', !slots.includes('plugins.row.config'))
+console.log('\n[6] the card targets the bundle-config slot, keyed by the package name')
+// Three wrong slots shipped before this one; keep every one of them from
+// creeping back, and pin the key to the package name because that is what
+// `ledger.bundles` / `PackageDetail`'s `configured` flag compares against.
+ok('plugins.row.config is NOT used (RowDetail cannot serve our form)',
+  !slots.includes('plugins.row.config'))
+ok('plugins.item is NOT used (that slot is the built-in item list)',
+  !slots.includes('plugins.item'))
+ok('plugins.bundle.config is used', slots.includes('plugins.bundle.config'))
+ok('the slot key is the package name, not a composite',
+  /key:\s*BUNDLE_KEY\b/.test(client))
 ok('the composite row key is gone from executable code', !/key:\s*\\\$\{BUNDLE_KEY\}#/.test(client))
-ok('plugins.item is used for the card', slots.includes('plugins.item'))
 
 console.log('\nproblems: ' + bad)
 process.exit(bad === 0 ? 0 : 1)

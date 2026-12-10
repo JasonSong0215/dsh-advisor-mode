@@ -525,26 +525,32 @@ window.__ModuleLoader__.load({
           }),
         }, AdvisorChip))
 
-        // ② Settings card.
+        // ② Settings card, registered on the BUNDLE-config slot.
         //
-        // This card used to register on `plugins.row.config` with key
-        // `${BUNDLE_KEY}#${SETTINGS_NS}` and read its form from the `form` prop.
-        // That never worked, and the reason is in the host, not here:
-        // `RowDetail` renders it as `formFor(openRow.rowId)` — i.e.
-        // `formFor('advisor-mode')` — while the composite `${pkg}#${rowId}` key is
-        // only what `ledger.rows` needs for `configure.has(row)`. So the row showed
-        // a "configure" entry, the entry opened, and the panel said "unavailable":
-        // the form lookup and the slot key can never be the same string.
+        // Three wrong attempts preceded this one, all worth recording:
+        //   1. `plugins.row.config` with key `${pkg}#${rowId}` — the row showed a
+        //      Configure button, but `RowDetail` looks the form up with
+        //      `formFor(openRow.rowId)` while `describe()` keys forms by
+        //      `entry.options.id`, so the two strings never matched and the panel
+        //      said "unavailable".
+        //   2. `plugins.item` with `id:'advisor'` — that slot is the built-in item
+        //      list (settings pages, skill centre, ...). A bundle is not an item, so
+        //      nothing appeared where a bundle's configuration belongs.
+        //   3. Reading `form.state` — a ConfigFormController has no `state`
+        //      property; it is a snapshot store (getSnapshot/subscribe/mutate).
         //
-        // The working pattern is the official one (see
-        // `dsh-client-ui-settings-subagent`): register on `plugins.item` with a
-        // stable id, and take the controller from `configForms.get(ns)` yourself.
-        // `whileServed` keeps the card from mounting before that namespace answers,
-        // instead of rendering a dead panel.
+        // What the host actually does for a bundle is in `PackageDetail`:
+        //   configured ? renderSlot('plugins.bundle.config', {view:'page'},
+        //                          {entryKey: pkg.name}) : null
+        // `configured` is `ledger.bundles.has(pkg.name)`, and `ledger.bundles` is
+        // the set of keys registered here — so the key must be the PACKAGE NAME.
+        // The slot hands over `{view}` only, never `form`, so the controller is
+        // taken from `configForms.get('advisor-mode')` (the Host plugin's
+        // `export const name`, which is what `describe()` uses as `ns`).
         const formNs = SETTINGS_NS
-        ctx.configForms.whileServed([formNs], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
-          name: 'plugins.item',
-          id: 'advisor',
+        ctx.configForms.whileServed([formNs], () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: BUNDLE_KEY,
           order: 40,
           label: () => t('card.summary'),
           locale: NS,
