@@ -525,10 +525,15 @@ function serializeTranscript(messages, options) {
       keep.add(i)
       used += cost
     }
+    // `continue`, not `break`: one oversized message near the tail must not stop
+    // the walk. With `break`, a single 120k-char tool result aborted the whole
+    // fill, so the transcript kept only the two head messages and dropped every
+    // later one — including the user's newest request. Skipping the one entry
+    // that does not fit lets the rest of the tail through.
     for (let i = rendered.length - 1; i >= headCount; i -= 1) {
       if (keep.has(i)) continue
       const cost = rendered[i].text.length + 2
-      if (used + cost > budget) break
+      if (used + cost > budget) continue
       keep.add(i)
       used += cost
     }

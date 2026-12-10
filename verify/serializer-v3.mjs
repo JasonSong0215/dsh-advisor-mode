@@ -110,5 +110,27 @@ console.log('\n[5] offloaded images are labelled, not numbered')
     JSON.stringify(marksOf(r.transcript)))
 }
 
+console.log('\n[6] the tail must survive an oversized message near the end')
+{
+  // Regression: the tail-fill loop used `break` instead of `continue`, so one
+  // message that did not fit ended the walk. Observed live on 2026-12-09: a
+  // 175k-char conversation produced keep=[0,1] and used 18,731 of a 60,000
+  // budget - the advisor saw the system prompt and the FIRST user message only,
+  // while every later message (including the user's newest request) was cut.
+  const conv = [{ role: 'system', content: [{ type: 'text', text: 'S'.repeat(8400) }] }]
+  for (let i = 0; i < 5; i += 1) conv.push({ role: 'system', content: [{ type: 'text', text: 'MCP' + i + ' ' + 'M'.repeat(10300) }] })
+  conv.push({ role: 'user', content: [{ type: 'text', text: 'the first user request' }] })
+  for (let i = 0; i < 109; i += 1) conv.push({ role: 'assistant', content: [{ type: 'text', text: 'step' + i + ' ' + 'A'.repeat(400) }] })
+  conv.push({ role: 'user', content: [{ type: 'text', text: 'THE NEWEST USER MESSAGE' }] })
+  conv.push({ role: 'assistant', content: [{ type: 'text', text: 'HUGE ' + 'H'.repeat(120000) }] })
+
+  const r = serializeTranscript(conv, { budget: 60000, maxImages: 4 })
+  const heads = [...r.transcript.matchAll(/^### /gm)].length
+  ok('the newest user message reaches the advisor', r.transcript.includes('THE NEWEST USER MESSAGE'))
+  ok('more than the two head messages survive', heads > 2, heads + ' messages')
+  ok('the budget is actually used, not abandoned', r.transcript.length > 50000, r.transcript.length + ' chars')
+  ok('the oversized message itself was dropped', !r.transcript.includes('H'.repeat(500)))
+}
+
 console.log('\nproblems: ' + bad)
 process.exit(bad === 0 ? 0 : 1)

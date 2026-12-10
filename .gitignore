@@ -5,3 +5,6 @@ Thumbs.db
 # local build output from the pack script
 *.zip
 *.tgz
+
+# local backups must never be packaged
+*.bak.*
