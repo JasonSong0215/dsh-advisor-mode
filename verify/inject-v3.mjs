@@ -46,25 +46,42 @@ for (const name of used) {
   ok('used "' + name + '" is injected', injected.includes(name))
 }
 
-console.log('\n[3] no dependency on a disable-able settings surface')
-// configForms is provided by dsh-client-ui-settings. A profile may disable that
-// row (`ui-settings: enabled: false`), so requiring it makes the whole plugin,
-// chip included, hostage to an unrelated preference.
-ok('configForms is not injected', !injected.includes('configForms'))
-ok('configForms is not used', !used.has('configForms'))
+console.log('\n[3] the settings surface is required, and only where it is needed')
+// v3.0.4 reverses an earlier rule. `configForms` used to be forbidden because
+// requiring it made the whole plugin hostage to `ui-settings` being disabled.
+// But the settings card cannot read its own form any other way: the card used to
+// rely on the `form` prop from `plugins.row.config`, which the host never
+// populates for a plugin's own row (`formFor(openRow.rowId)` looks up a plain
+// namespace while the slot key must be `${pkg}#${rowId}`). So the dependency is
+// now deliberate: configForms IS injected, and `dsh-client-ui-settings` IS named
+// in the manifest. The chip must still work if that surface is missing, so the
+// card mounts behind `whileServed` and the chip is registered unconditionally.
+ok('configForms is injected', injected.includes('configForms'))
+ok('configForms is used', used.has('configForms'))
+ok('the card is gated by whileServed, not mounted blind',
+  /configForms\.whileServed\(/.test(client))
 
-console.log('\n[4] the package manifest names only packages that ship with DSH')
+console.log('\n[3b] the chip does not sit inside the settings gate')
+// `whileServed` only wraps the settings card. If it wrapped the chip too, a
+// profile without the settings surface would lose the on/off control as well.
+{
+  const gate = client.indexOf('configForms.whileServed(')
+  const chip = client.indexOf("slots.inject('conversation.input.left'")
+  ok('both registrations exist', gate !== -1 && chip !== -1, gate + ' / ' + chip)
+  ok('the chip is registered OUTSIDE the whileServed gate', chip !== -1 && chip < gate,
+    'chip at ' + chip + ', gate at ' + gate)
+}
+
+console.log('\n[4] the package manifest names every package this plugin needs at load time')
 const decl = pkg.dsh?.client?.inject
 ok('manifest declares a client inject list', Array.isArray(decl), JSON.stringify(decl))
 if (Array.isArray(decl)) {
   console.log('  ' + JSON.stringify(decl))
-  // Every name here must be a package this plugin truly needs at load time: the
-  // slot owner for the chip, the slot owner for the settings card, the locale
-  // service and the session controller. ui-settings is deliberately absent.
-  ok('ui-settings is not required', !decl.includes('@deepseek-ai/dsh-client-ui-settings'))
+  ok('ui-settings is required (serves configForms for the settings card)',
+    decl.includes('@deepseek-ai/dsh-client-ui-settings'))
   ok('conversation is required (owns conversation.input.left)',
     decl.includes('@deepseek-ai/dsh-client-ui-conversation'))
-  ok('plugin-manager is required (owns plugins.row.config)',
+  ok('plugin-manager is required (owns plugins.item)',
     decl.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
   for (const name of decl) {
     ok('"' + name + '" looks like a package, not a service', name.startsWith('@deepseek-ai/'), name)
@@ -76,7 +93,7 @@ const slots = [...client.matchAll(/slots\.inject\(\s*'([^']+)'/g)].map(h => h[1]
 console.log('  slots: ' + JSON.stringify(slots))
 const OWNER = {
   'conversation.input.left': '@deepseek-ai/dsh-client-ui-conversation',
-  'plugins.row.config': '@deepseek-ai/dsh-client-ui-plugin-manager',
+  'plugins.item': '@deepseek-ai/dsh-client-ui-plugin-manager',
 }
 for (const slot of slots) {
   const owner = OWNER[slot]
@@ -85,6 +102,13 @@ for (const slot of slots) {
     ok('  ...and its owner is in the manifest inject', decl.includes(owner), owner)
   }
 }
+
+console.log('\n[6] the card no longer depends on the row-config slot')
+// The row-config attempt is the bug this version exists to fix; make sure it
+// cannot come back by accident.
+ok('plugins.row.config is not used', !slots.includes('plugins.row.config'))
+ok('the composite row key is gone from executable code', !/key:\s*\\\$\{BUNDLE_KEY\}#/.test(client))
+ok('plugins.item is used for the card', slots.includes('plugins.item'))
 
 console.log('\nproblems: ' + bad)
 process.exit(bad === 0 ? 0 : 1)

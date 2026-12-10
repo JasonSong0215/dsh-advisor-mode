@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect } = React
+    const { useState, useEffect, useCallback, useSyncExternalStore } = React
 
     /** Dictionary namespace owned by this plugin. */
     const NS = 'advisor'
@@ -252,14 +252,27 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = useState(false)
       const [note, setNote] = useState(null)
 
-      // The host calls this slot twice: a summary pass with no `form` at all, then
-      // the page pass with `{view:'page', form}`. Everything touching `form` has to
-      // sit after the summary branch, or the summary pass throws and takes the whole
-      // plugin page down with it.
+      // The host calls this slot twice: a summary pass (`{view:'summary'}`) and the
+      // page pass (`{view:'page'}`). All hooks must stay ABOVE the summary return
+      // below: an early return that skips a hook changes the hook count between
+      // passes, which React rejects. That is why `form` is tolerated as undefined
+      // here instead of being branched on.
       //
-      // The host hands over an already-built controller — `{ state, mutate }` — not
-      // the raw configForms object, so there is no `getSnapshot()` here.
-      const state = form === undefined ? undefined : form.state
+      // `form` is a ConfigFormController: a snapshot store, not a plain object.
+      // It exposes `getSnapshot()` / `subscribe()` / `mutate(ops, revision)`.
+      // There is no `form.state` property, and reading one would pin the card
+      // to whatever the value was on first render. `useSyncExternalStore` is
+      // the correct binding: `mutate` succeeds, the host pushes a fresh view
+      // back through `mirror.acceptView`, and this re-renders.
+      const subscribeForm = useCallback(
+        listener => (form === undefined ? () => {} : form.subscribe(listener)),
+        [form],
+      )
+      const readForm = useCallback(
+        () => (form === undefined ? undefined : form.getSnapshot()),
+        [form],
+      )
+      const state = useSyncExternalStore(subscribeForm, readForm)
 
       // Load the model catalog once the card is actually shown.
       useEffect(() => {
@@ -394,14 +407,17 @@ window.__ModuleLoader__.load({
 
     return {
       name: 'advisor-mode-client',
-      // Only services this code actually calls. `configForms` was listed until
-      // v3.0.1 although nothing used it, and a client `inject` is a hard
-      // requirement: when one named service is absent, `apply` never runs and
-      // the chip and the settings card both disappear with no error anywhere.
-      // `configForms` lives in dsh-client-ui-settings, which a profile may
-      // legitimately disable (`ui-settings: enabled: false` does exactly that),
-      // so listing it would make this plugin hostage to an unrelated setting.
-      inject: ['slots', 'locale', 'remote', 'remote.commands', 'remote.session'],
+      // Only services this code actually calls. A client `inject` is a hard
+      // requirement: when one named service is absent, `apply` never runs, the
+      // Host still reports the plugin active, and the chip and the settings card
+      // both disappear with no error anywhere. That mistake shipped twice before.
+      //
+      // `configForms` IS needed as of v3.0.4: the settings card reads its own form
+      // through `configForms.get('advisor-mode')`. An earlier version tried to
+      // avoid the dependency and got a card that could never load. The chip is
+      // registered OUTSIDE the `whileServed` gate, so if a profile removes the
+      // settings surface the on/off control still works.
+      inject: ['slots', 'locale', 'remote', 'remote.commands', 'remote.session', 'configForms'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
 
@@ -509,27 +525,37 @@ window.__ModuleLoader__.load({
           }),
         }, AdvisorChip))
 
-        // ② Settings card, attached to this plugin's own loader row.
+        // ② Settings card.
         //
-        // The host renders three config-capable slots and only one of them hands
-        // the form over: `plugins.bundle.config` gets `{view:'page'}` alone, and
-        // `plugins.item` is the built-in item list. `plugins.row.config` receives
-        // `{view:'page', form}` and is addressed by `${package}#${rowId}` — which is
-        // exactly this plugin's bundle + row, so the card also appears on that
-        // row's own "configure" entry where it belongs.
-        ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
-          name: 'plugins.row.config',
-          key: `${BUNDLE_KEY}#${SETTINGS_NS}`,
+        // This card used to register on `plugins.row.config` with key
+        // `${BUNDLE_KEY}#${SETTINGS_NS}` and read its form from the `form` prop.
+        // That never worked, and the reason is in the host, not here:
+        // `RowDetail` renders it as `formFor(openRow.rowId)` — i.e.
+        // `formFor('advisor-mode')` — while the composite `${pkg}#${rowId}` key is
+        // only what `ledger.rows` needs for `configure.has(row)`. So the row showed
+        // a "configure" entry, the entry opened, and the panel said "unavailable":
+        // the form lookup and the slot key can never be the same string.
+        //
+        // The working pattern is the official one (see
+        // `dsh-client-ui-settings-subagent`): register on `plugins.item` with a
+        // stable id, and take the controller from `configForms.get(ns)` yourself.
+        // `whileServed` keeps the card from mounting before that namespace answers,
+        // instead of rendering a dead panel.
+        const formNs = SETTINGS_NS
+        ctx.configForms.whileServed([formNs], () => ctx.slots.inject('plugins.item', () => ctx.slots.register({
+          name: 'plugins.item',
+          id: 'advisor',
           order: 40,
           label: () => t('card.summary'),
           locale: NS,
           inject: () => ({
+            form: ctx.configForms.get(formNs),
             loadCatalog: async () => {
               const response = await ctx.remote.session.modelCatalog()
               return response?.ok === true ? (response.value ?? null) : null
             },
           }),
-        }, AdvisorCard))
+        }, AdvisorCard)))
       },
     }
   },
